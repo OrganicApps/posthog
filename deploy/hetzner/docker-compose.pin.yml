@@ -224,15 +224,25 @@ services:
         environment:
             TRACES_REDIS_TLS: 'false'
         restart: always
+    # --- GeoIP: the posthog-node image ships no MMDB, and the hobby compose of our
+    # version mounts ./share (downloaded by deploy.sh) only into plugins and cymbal.
+    # Transformations (incl. the GeoIP one) and exception processing run in
+    # ingestion-general / ingestion-error-tracking, which logged "Loading MMDB from
+    # disk failed, GeoIP lookups will be disabled", so no $geoip_* on events.
+    # Upstream later added exactly these two mounts to docker-compose.hobby.yml.
     ingestion-general:
         image: ${POSTHOG_NODE_IMAGE:-posthog/posthog-node@sha256:863e76e040ad41aef79f605c33ec71f1529bddf94cfd88941c935da9bde97235}
         restart: always
+        volumes:
+            - ./share:/share:ro
     ingestion-sessionreplay:
         image: ${POSTHOG_NODE_IMAGE:-posthog/posthog-node@sha256:863e76e040ad41aef79f605c33ec71f1529bddf94cfd88941c935da9bde97235}
         restart: always
     ingestion-error-tracking:
         image: ${POSTHOG_NODE_IMAGE:-posthog/posthog-node@sha256:863e76e040ad41aef79f605c33ec71f1529bddf94cfd88941c935da9bde97235}
         restart: always
+        volumes:
+            - ./share:/share:ro
     recording-api:
         image: ${POSTHOG_NODE_IMAGE:-posthog/posthog-node@sha256:863e76e040ad41aef79f605c33ec71f1529bddf94cfd88941c935da9bde97235}
 
