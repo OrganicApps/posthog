@@ -546,6 +546,82 @@ services:
                     reverse_proxy mcp:3001
                 }
 
+    # --- Upstream gap: the hobby stack ships no batch-import-worker at all, so
+    # Managed migrations (Data management -> Managed migrations) never run: Django
+    # only inserts a posthog_batchimport row with status=running, and nothing ever
+    # claims it — lease_id/state/status_message stay NULL and the UI status column
+    # is just empty, forever, with no error anywhere.
+    #
+    # 2026-10-22: added after two jobs (team 5 Amplitude export, team 4 S3) sat
+    # unclaimed for days. Pinned like the other Rust services (refresh by hand, see
+    # header). The digest is from :master on 2026-10-21; its claim/update SQL only
+    # touches columns that already exist in our posthog_batchimport schema.
+    # (Added on the server by hand on 2026-10-22 and committed here 2026-12-01 —
+    # deploy.sh runs `up --remove-orphans`, so without it here the next deploy would
+    # have removed the container mid-import.)
+    #
+    # ENCRYPTION_KEYS must be the same Fernet keys Django uses for the
+    # EncryptedJSONStringField `secrets` column, i.e. ENCRYPTION_SALT_KEYS.
+    # Sink type "capture" posts to capture's /i/v1/analytics/events.
+    batch-import-worker:
+        image: ${BATCH_IMPORT_WORKER_IMAGE:-ghcr.io/posthog/posthog/batch-import-worker@sha256:c677e05c3ab45681ab3ffd2d308bb320f984eeaaf8da846c03b9d7ac2499378b}
+        restart: on-failure
+        logging:
+            driver: json-file
+            options:
+                max-size: '50m'
+                max-file: '3'
+        environment:
+            DATABASE_URL: 'postgres://posthog:posthog@db:5432/posthog'
+            KAFKA_HOSTS: 'kafka:9092'
+            ENCRYPTION_KEYS: $ENCRYPTION_SALT_KEYS
+            CAPTURE_URL: 'http://capture:3000'
+            STAGING_DIR: /tmp/batch-import-worker
+            # Pause the job instead of filling the root disk if a part balloons.
+            STAGING_DIR_MAX_BYTES: '53687091200' # 50 GiB
+            RUST_LOG: info
+        mem_limit: 8g
+        cpus: 4
+        depends_on:
+            - db
+            - kafka
+            - capture
+
+    # --- Upstream gap: the Rust services build their Prometheus recorder with
+    # metrics-exporter-prometheus `install_recorder()` and never call `run_upkeep()`,
+    # so every histogram observation stays in memory as a raw sample until something
+    # GETs /metrics. PostHog Cloud scrapes them; the hobby stack doesn't, and neither
+    # do we (the Prometheus on Loki only scrapes node-exporter on this box).
+    #
+    # With the batch import pushing ~2k events/s through capture's /i/v1 (and
+    # capture_v1_kafka_ack_duration_seconds being per event), capture grew ~3 GB/day
+    # and property-defs-rs ~1.5 GB/day: "RAM 86%" alerts on 2026-11-25 and
+    # 2026-12-01, each cleared by one manual scrape (capture 16 GB -> 0.5 GB,
+    # property-defs-rs 9 GB -> 0.5 GB).
+    #
+    # This just scrapes every Rust service once a minute and throws the body away.
+    # A scrape only folds raw samples into the cumulative buckets, so a real
+    # Prometheus can still scrape these later and get full histograms.
+    # Ports: `ss -ltn` in each container's netns, 2026-11-25.
+    metrics-drain:
+        image: ${METRICS_DRAIN_IMAGE:-curlimages/curl@sha256:463eaf6072688fe96ac64fa623fe73e1dbe25d8ad6c34404a669ad3ce1f104b6} # 8.16.0
+        restart: unless-stopped
+        entrypoint: ['/bin/sh', '-c']
+        command:
+            - |
+                while true; do
+                    for t in capture:3000 property-defs-rs:3301 batch-import-worker:3301 replay-capture:3000 capture-ai:3000 capture-logs:8080 cymbal:3302 cymbal-resolution:9101 cyclotron-janitor:3303 personhog-router:9101 personhog-replica:9100; do
+                        curl -fsS -m 120 -o /dev/null "http://$$t/metrics" || echo "metrics-drain: $$t failed"
+                    done
+                    sleep 60
+                done
+        mem_limit: 32m
+        logging:
+            driver: json-file
+            options:
+                max-size: '10m'
+                max-file: '2'
+
 volumes:
     clickhouse-data:
         driver: local-persist
