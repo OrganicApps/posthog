@@ -235,6 +235,29 @@ services:
         restart: always
         volumes:
             - ./share:/share:ro
+    # --- Dedicated consumers for events_plugin_ingestion_historical (batch imports).
+    # In ingestion-v2-combined mode ingestion-general runs 5 consumers (main,
+    # historical, overflow, client warnings, heatmaps) in one Node event loop and
+    # drained the historical topic at only ~1k events/s, while batch imports send up
+    # to 5k/s. On 2026-12-07 the historical backlog (~266M) sat at the 7-day
+    # retention edge and lost ~79M events to "offset out of range" resets. These
+    # replicas join the same consumer group (clickhouse-ingestion-historical), so the
+    # 12 partitions are split between them and ingestion-general. The topic's
+    # retention was also raised to 30 days (rpk topic alter-config, not in compose).
+    ingestion-historical:
+        extends:
+            file: docker-compose.yml
+            service: ingestion-general
+        image: ${POSTHOG_NODE_IMAGE:-posthog/posthog-node@sha256:863e76e040ad41aef79f605c33ec71f1529bddf94cfd88941c935da9bde97235}
+        restart: always
+        scale: 3
+        mem_limit: 6g
+        environment:
+            PLUGIN_SERVER_MODE: ingestion-v2
+            INGESTION_CONSUMER_CONSUME_TOPIC: events_plugin_ingestion_historical
+            INGESTION_CONSUMER_GROUP_ID: clickhouse-ingestion-historical
+        volumes:
+            - ./share:/share:ro
     ingestion-sessionreplay:
         image: ${POSTHOG_NODE_IMAGE:-posthog/posthog-node@sha256:863e76e040ad41aef79f605c33ec71f1529bddf94cfd88941c935da9bde97235}
         restart: always
@@ -415,6 +438,8 @@ services:
             - ./posthog/docker/clickhouse/config.xml:/etc/clickhouse-server/config.xml
             - ./posthog/docker/clickhouse/config.d/default.xml:/etc/clickhouse-server/config.d/default.xml
             - ./posthog/deploy/hetzner/clickhouse/warpstream_metrics.xml:/etc/clickhouse-server/config.d/warpstream_metrics.xml
+            # Server-wide memory cap (32 GiB), see the comment inside the file.
+            - ./posthog/deploy/hetzner/clickhouse/memory.xml:/etc/clickhouse-server/config.d/memory.xml
             - ./posthog/docker/clickhouse/users.xml:/etc/clickhouse-server/users.xml
             - ./posthog/docker/clickhouse/user_defined_function.xml:/etc/clickhouse-server/user_defined_function.xml
             - ./posthog/posthog/user_scripts:/var/lib/clickhouse/user_scripts

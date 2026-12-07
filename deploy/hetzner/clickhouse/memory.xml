@@ -1,0 +1,8 @@
+<clickhouse>
+    <!-- Total memory cap for the whole ClickHouse server (32 GiB). Without it the
+         effective cap was ~47 GiB, and on top of the ~80 GB the rest of the stack
+         uses, parallel heavy UI queries (feature-flag blast radius, events explorer,
+         each capped at max_memory_usage=10 GB) pushed the 125 GB host to 94% RAM on
+         2026-12-07. With this cap such queries fail inside ClickHouse instead. -->
+    <max_server_memory_usage>34359738368</max_server_memory_usage>
+</clickhouse>
