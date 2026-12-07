@@ -250,9 +250,10 @@ services:
             service: ingestion-general
         image: ${POSTHOG_NODE_IMAGE:-posthog/posthog-node@sha256:863e76e040ad41aef79f605c33ec71f1529bddf94cfd88941c935da9bde97235}
         restart: always
-        # 5 replicas + ingestion-general = 6 group members x 2 of the 12 partitions.
-        # Each Node process tops out at ~1 core (~46k events/min).
-        scale: 5
+        # 11 replicas + ingestion-general = 12 group members, one partition each (the topic
+        # has 12, so more replicas would sit idle). Each Node process tops out at ~1 core
+        # (~60k events/min). Scale back down once the backlog/re-import is done.
+        scale: 11
         mem_limit: 6g
         environment:
             PLUGIN_SERVER_MODE: ingestion-v2

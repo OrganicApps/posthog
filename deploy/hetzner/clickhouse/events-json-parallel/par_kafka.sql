@@ -1,0 +1,1 @@
+CREATE TABLE posthog.kafka_events_json_par AS posthog.kafka_events_json ENGINE = Kafka(msk_cluster, kafka_topic_list = 'clickhouse_events_json', kafka_group_name = 'group1', kafka_format = 'JSONEachRow') SETTINGS kafka_skip_broken_messages = 100, kafka_num_consumers = 3, kafka_thread_per_consumer = 1
