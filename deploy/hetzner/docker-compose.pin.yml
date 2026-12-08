@@ -117,6 +117,10 @@ services:
         image: ${POSTHOG_IMAGE:-posthog/posthog@sha256:623258d64ea5030662956fbce45b823fbab7103a119c68a3b7e99b74150b7c52}
         environment:
             FLAGS_REDIS_URL: ${FLAGS_REDIS_URL:-redis://redis7:6379/1}
+            # Celery forks (32 = CPU count) never restart and some grew to 1–2.5 GB over weeks
+            # (fresh fork ~0.8 GB RSS). Replace a child after a task once its peak RSS passes
+            # 1.5 GB (value in KB); checked after the task finishes, never mid-task.
+            CELERY_MAX_MEMORY_PER_CHILD: '1500000'
     temporal-django-worker:
         image: ${POSTHOG_IMAGE:-posthog/posthog@sha256:623258d64ea5030662956fbce45b823fbab7103a119c68a3b7e99b74150b7c52}
         environment:
