@@ -620,6 +620,10 @@ services:
             RUST_LOG: info
         mem_limit: 8g
         cpus: 4
+        # Jobs are claimed with FOR UPDATE SKIP LOCKED + a 30-min lease, so replicas work on
+        # different jobs in parallel. 3 during the 2026-12-08 re-import (one worker reads S3
+        # at ~3.4k events/s); 1 is enough otherwise.
+        scale: 3
         depends_on:
             - db
             - kafka
