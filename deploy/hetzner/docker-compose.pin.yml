@@ -254,10 +254,11 @@ services:
             service: ingestion-general
         image: ${POSTHOG_NODE_IMAGE:-posthog/posthog-node@sha256:863e76e040ad41aef79f605c33ec71f1529bddf94cfd88941c935da9bde97235}
         restart: always
-        # 11 replicas + ingestion-general = 12 group members, one partition each (the topic
-        # has 12, so more replicas would sit idle). Each Node process tops out at ~1 core
-        # (~60k events/min). Scale back down once the backlog/re-import is done.
-        scale: 11
+        # Each Node process tops out at ~1 core (~60k events/min). For a big import scale up
+        # to 11 (+ ingestion-general = 12 group members, one partition each; the topic has 12,
+        # so more would sit idle) - that is what drained the 2026-12-07/08 backlog and
+        # re-import. 1 replica the rest of the time (scaled back 2026-12-09).
+        scale: 1
         mem_limit: 6g
         environment:
             PLUGIN_SERVER_MODE: ingestion-v2
@@ -626,8 +627,8 @@ services:
         cpus: 4
         # Jobs are claimed with FOR UPDATE SKIP LOCKED + a 30-min lease, so replicas work on
         # different jobs in parallel. During the 2026-12-08 re-import: 3, then 2 (3 sent more than
-        # ingestion could process, which only cost CPU); 1 is enough otherwise.
-        scale: 2
+        # ingestion could process, which only cost CPU); 1 otherwise (back to 1 on 2026-12-09).
+        scale: 1
         depends_on:
             - db
             - kafka
